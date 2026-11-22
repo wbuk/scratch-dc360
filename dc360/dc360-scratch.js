@@ -155,7 +155,7 @@
         item.appendChild(el('span', 'dc360-sc-cur-label', theirs ? 'Editing ' + current.ownerName + '’s work:' : 'Current file:'));
         item.appendChild(current ? el('span', 'dc360-sc-cur-name', current.title) : el('span', 'dc360-sc-cur-none', 'Not saved yet'));
         /* (saved) / (unsaved) after the title: the DC360 standard in every app (2026-10-17). */
-        if (current) { item.appendChild(el('span', 'dc360-cur-state' + (dirty ? ' is-unsaved' : ''), dirty ? '(unsaved)' : '(saved)')); }
+        if (current) { item.appendChild(el('span', 'dc360-cur-state' + (dirty ? ' is-unsaved' : ''), dirty ? '(Unsaved)' : '(Saved)')); }
         item.title = theirs ? 'You are editing ' + current.ownerName + '’s "' + current.title + '". Click to save your changes into their work.'
             : current ? 'You are working on "' + current.title + '". Click to save it to DC360.' : 'This project is not saved to DC360 yet. Click to save it.';
     }
@@ -301,9 +301,47 @@
 
     /* ---------- no uploads ---------- */
 
+    /*
+     * Open and Save rules (owner 2026-11-22; CLAUDE.md): the free Scratch (nobody signed in) opens a project (.sb3) from
+     * this computer: it stays in the browser. Signed in, it does not (a file from outside could then be saved to DC360):
+     * DC360 Help greys File > Open from my computer out, and this refuses too. Everything else stays blocked for everyone:
+     * uploading sprites, costumes, backdrops and sounds, and dropping files.
+     */
+    var signedInNow = null;
+    var pickOnce = null;
+
+    function openFromComputer() {
+        if (signedInNow !== false) { return; }
+        var v = engine();
+        if (!v) { say('Scratch is still starting. Please try again.', true); return; }
+        var input = d.createElement('input');
+        input.type = 'file';
+        input.accept = '.sb3,.sb2,.sb';
+        input.addEventListener('change', function () {
+            var file = input.files && input.files[0];
+            if (!file) { return; }
+            if (file.size > 50000000) { say('That file is too big to open.', true); return; }
+            var title = file.name.replace(/\.sb[23]?$/i, '');
+            var go = function (yes) {
+                if (!yes) { return; }
+                file.arrayBuffer().then(function (buf) { return v.loadProject(buf); }).then(function () {
+                    setScratchTitle(title);
+                    toast('Opened ' + title + '.');
+                }).catch(function () { say('That file is not a Scratch project, so it could not be opened.', true); });
+            };
+            var s = shared();
+            var q = 'Open "' + title + '"? It takes the place of the project on screen.';
+            if (s && s.confirm) { Promise.resolve(s.confirm(q)).then(go); } else { go(w.confirm(q)); }
+        });
+        pickOnce = input;
+        input.click();
+    }
+
     (function blockUploads() {
         var click = HTMLInputElement.prototype.click;
         HTMLInputElement.prototype.click = function () {
+            // pickOnce: File > Open from my computer in the free version (openFromComputer below), and nothing else.
+            if (String(this.type).toLowerCase() === 'file' && this === pickOnce) { pickOnce = null; return click.apply(this, arguments); }
             if (String(this.type).toLowerCase() === 'file') { say(NO_UPLOADS, true); return; }
             return click.apply(this, arguments);
         };
@@ -517,6 +555,35 @@
         library(stage ? 'backdropLibrary' : 'costumeLibrary', 1)();
     }
 
+    /* Insert > DC360 Sounds (owner 2026-11-11: the approved DC360 Library sounds in every app that has sound): the shared
+       DC360 Library box (sounds only); each picked sound is added to the chosen sprite (or the stage) as an MP3, the way
+       Scratch adds one of its own, then the Sounds tab shows it. Not from the computer: DC360 Library sounds only. */
+    function addDc360Sound(it) {
+        var v = engine();
+        if (!v || !v.editingTarget || !v.runtime || !v.runtime.storage) { return Promise.reject(new Error('Scratch is still starting. Please try again.')); }
+        return fetch(it.url, { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) { throw new Error('"' + it.title + '" could not be loaded.'); }
+            return r.arrayBuffer();
+        }).then(function (ab) {
+            var st = v.runtime.storage;
+            var asset = st.createAsset(st.AssetType.Sound, st.DataFormat.MP3, new Uint8Array(ab), null, true);
+            var sound = { name: String(it.title || 'DC360 sound').slice(0, 60), asset: asset, assetId: asset.assetId, dataFormat: 'mp3', md5: asset.assetId + '.mp3', md5ext: asset.assetId + '.mp3' };
+            return v.addSound(sound, v.editingTarget.id);
+        });
+    }
+
+    function dc360Sounds() {
+        var s = sayApi();
+        if (!s || typeof s.library !== 'function') { say('DC360 Sounds open when Scratch is used inside DC360.', true); return; }
+        s.library({
+            app: 'scratch', appName: 'Scratch', types: ['sound'], folder: true,
+            onPick: function (items) {
+                return (items || []).reduce(function (p, it) { return p.then(function () { return addDc360Sound(it); }); }, Promise.resolve())
+                    .then(function () { showTab(2); toast((items.length === 1 ? 'Sound added: ' + items[0].title : items.length + ' sounds added') + '.'); });
+            }
+        });
+    }
+
     /* Restore: what Scratch's Edit > Restore brings back (the last sprite, costume or sound deleted). */
     function restoreFun() {
         var g = gui();
@@ -575,7 +642,20 @@
                 { label: 'New', title: 'Start a new, empty project (save this one first)', run: newProject },
                 { label: 'Save to DC360', keys: 'Ctrl+S', title: 'Save this project to DC360, where your teacher can play it', run: quickOrSave, sep: true },
                 { label: 'Save as new…', title: 'Save a separate copy with a new title', run: saveAsNew },
-                { label: 'Export to my computer (.sb3)', title: 'Download this project as a Scratch file. This does not save it to DC360.', run: exportSb3, sep: true }
+                { label: 'Open from DC360', title: 'Open a project you saved on DC360 (My Work)', run: openWork, sep: true },
+                { label: 'Open from my computer', title: 'Open a Scratch project (.sb3) from this computer', run: openFromComputer },
+                { label: 'Export to my computer (.sb3)', title: 'Download this project as a Scratch file. This does not save it to DC360.', run: exportSb3, sep: true },
+                // File > Settings (owner 2026-11-22): Scratch's own Settings (the cog, hidden from the top bar now) as cards.
+                { group: 'Settings', label: 'Theme: Default', icon: 'picture', title: 'The usual Scratch blocks', run: function () { pickSetting(0, 0); } },
+                { group: 'Settings', label: 'Theme: Cat Blocks', icon: 'picture', title: 'Blocks with cat ears', run: function () { pickSetting(0, 1); } },
+                { group: 'Settings', label: 'Colours: Original', icon: 'settings', title: 'The usual Scratch colours', run: function () { pickSetting(1, 0); } },
+                { group: 'Settings', label: 'Colours: High contrast', icon: 'settings', title: 'Stronger colours, easier to see', run: function () { pickSetting(1, 1); } },
+                { group: 'Settings', label: 'Language…', icon: 'settings', title: 'Scratch\'s words in another language', run: pickLanguage }
+            ],
+            // Help > Debug, just below DC360 Help (owner 2026-11-22): Scratch's own Debug button, hidden from the top bar.
+            help: [
+                { label: 'Debug', title: 'Scratch\'s Debug: help to find out why a project is not doing what you want', when: function () { return !!debugButton(); },
+                    run: function () { var b = debugButton(); if (b) { b.click(); } } }
             ],
             edit: [
                 { label: 'Undo', keys: 'Ctrl+Z', title: 'Undo the last change', run: function () { editDo('undo'); } },
@@ -592,6 +672,7 @@
                 { label: 'Backdrop…', title: 'Choose a backdrop from the Scratch library', run: library('backdropLibrary') },
                 { label: 'Costume…', title: 'Choose a costume for the chosen sprite (a backdrop for the stage)', run: costumeLibrary },
                 { label: 'Sound…', title: 'Choose a sound from the Scratch library', run: library('soundLibrary', 2) },
+                { label: 'DC360 Sounds…', title: 'Choose a free sound from the DC360 Library for the chosen sprite', run: dc360Sounds },
                 { label: 'Extension…', title: 'Add more blocks: Music, Pen, Video Sensing...', run: library('extensionLibrary', 0), sep: true }
             ],
             view: [
@@ -627,7 +708,20 @@
         var group = bar.querySelector('[class*="menu-bar_file-group"]');
         if (!s || !group) { return false; }
         try {
-            var mb = s.menuBar({ app: 'scratch', at: group, where: 'before', menus: scratchMenus(), myWork: openWork });
+            // File opens DC360 Help's File panel over Scratch, as in every DC360 app (owner 2026-11-22), in Scratch's purple.
+            var mb = s.menuBar({ app: 'scratch', at: group, where: 'before', menus: scratchMenus(), myWork: openWork,
+                backstage: { start: 'info', color: '#7e57c2', overEl: d.body,
+                    title: function () { return current ? current.title : ''; },
+                    info: function () {
+                        var v = engine();
+                        var targets = v && v.runtime ? v.runtime.targets.filter(function (t) { return t.isOriginal; }) : [];
+                        var stage = targets.filter(function (t) { return t.isStage; })[0];
+                        var blocks = 0;
+                        targets.forEach(function (t) { try { blocks += Object.keys(t.blocks._blocks).length; } catch (e) { /* none */ } });
+                        return [['Sprites', targets.length ? targets.length - (stage ? 1 : 0) : ''],
+                            ['Backdrops', stage ? stage.getCostumes().length : ''],
+                            ['Blocks', targets.length ? blocks : '']];
+                    } } });
             mb.bar.classList.add('dc360-sc-bar');
             mb.slot.appendChild(cur);
             // The title and its short description beside the menus, as in every DC360 app (owner 2026-10-22).
@@ -666,12 +760,103 @@
         ul.insertBefore(menuItem('Save as new…', saveAsNew, items[0]), items[2]);
     }
 
+    /*
+     * File > Settings (owner 2026-11-22: "the setting cog needs removing to the file menu"). Scratch's own Settings menu
+     * (its cog, hidden by dc360-scratch.css) is opened out of sight and the chosen item pressed, so Scratch keeps doing
+     * the work (and remembers the choice). Found by shape, not words, so it works in every language: the cog is the
+     * menu-bar item with Scratch's settings label; Theme and Colour mode are its two small sub-menus, in that order.
+     */
+    // Scratch's Debug button (found by its label's class, so in every language): Help > Debug presses it.
+    function debugButton() {
+        var label = d.querySelector('[class*="menu-bar_debug-label"]');
+        return label ? label.closest('button') : null;
+    }
+
+    function settingsCog() {
+        var label = d.querySelector('[class*="settings-menu_dropdown-label"]');
+        return label ? label.closest('[class*="menu-bar_menu-bar-item"]') : null;
+    }
+
+    function withSettingsMenu(fn) {
+        var cog = settingsCog();
+        if (!cog) { say('That is not in this version of Scratch.', true); return; }
+        if (cog.getAttribute('aria-expanded') !== 'true') { cog.click(); }
+        setTimeout(function () {
+            try { fn(); } finally {
+                setTimeout(function () { if (cog.getAttribute('aria-expanded') === 'true') { cog.click(); } }, 0);
+            }
+        }, 30);
+    }
+
+    function pickSetting(menu, item) {
+        withSettingsMenu(function () {
+            var sub = d.querySelectorAll('[class*="settings-menu_preference-submenu"]')[menu];
+            var li = sub ? sub.querySelectorAll('li')[item] : null;
+            if (li) { li.click(); } else { say('That is not in this version of Scratch.', true); }
+        });
+    }
+
+    // Language: a box with Scratch's languages (read from its own menu); the one picked is pressed in that menu.
+    function pickLanguage() {
+        var names = [];
+        var chosen = '';
+        withSettingsMenu(function () {
+            Array.prototype.forEach.call(d.querySelectorAll('[class*="language-menu_language-menu-item"]'), function (li) {
+                var t = li.textContent.trim();
+                names.push(t);
+                if (li.getAttribute('aria-selected') === 'true') { chosen = t; }
+            });
+        });
+        setTimeout(function () {
+            if (!names.length) { say('That is not in this version of Scratch.', true); return; }
+            var old = d.getElementById('dc360_sc_lang');
+            if (old) { old.remove(); }
+            var box = el('div', 'dc360-sc-lang');
+            box.id = 'dc360_sc_lang';
+            box.setAttribute('role', 'dialog');
+            box.setAttribute('aria-label', 'Language');
+            var panel = el('div', 'dc360-sc-lang-panel');
+            var head = el('div', 'dc360-sc-lang-head');
+            head.appendChild(el('h2', '', 'Language'));
+            var x = el('button', 'dc360-sc-lang-close', '\u00d7');
+            x.type = 'button';
+            x.title = 'Close';
+            head.appendChild(x);
+            var list = el('div', 'dc360-sc-lang-list');
+            function close() { box.remove(); d.removeEventListener('keydown', onKey, true); }
+            function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close(); } }
+            names.forEach(function (n) {
+                var b = el('button', 'dc360-sc-lang-item' + (n === chosen ? ' is-on' : ''), n);
+                b.type = 'button';
+                b.addEventListener('click', function () {
+                    close();
+                    withSettingsMenu(function () {
+                        var li = Array.prototype.filter.call(d.querySelectorAll('[class*="language-menu_language-menu-item"]'), function (l) { return l.textContent.trim() === n; })[0];
+                        if (li) { li.click(); }
+                    });
+                });
+                list.appendChild(b);
+            });
+            panel.appendChild(head);
+            panel.appendChild(list);
+            box.appendChild(panel);
+            x.addEventListener('click', close);
+            box.addEventListener('click', function (e) { if (e.target === box) { close(); } });
+            d.addEventListener('keydown', onKey, true);
+            d.body.appendChild(box);
+            var on = list.querySelector('.is-on');
+            (on || x).focus();
+            if (on && on.scrollIntoView) { on.scrollIntoView({ block: 'center' }); }
+        }, 120);
+    }
+
     function quickOrSave() { current ? quickSave() : openSave(); }
     function saveAsNew() { if (needLogin()) { return; } openSave(); }
 
     /*
      * RUN at the right-hand end of the top bar, where every DC360 app has its Run (owner 2026-10-22): Scratch's own
-     * green flag picture, then the word RUN. It does what the green flag does (the flag above the stage stays too).
+     * green flag picture, then the word RUN. It does what the green flag does (the flag and stop sign above the stage are
+     * hidden since 2026-11-10, except in Full screen stage).
      */
     function addRun(bar) {
         var run = d.getElementById('dc360_sc_run');
@@ -722,9 +907,89 @@
         bar.insertBefore(stop, right);
     }
 
+    /* ---------- less clutter above the stage (owner 2026-11-10) ---------- */
+
+    /* The Scratch logo above the stage, where Scratch's green flag and stop sign were (the CSS hides those, and the
+       logo in the top bar, to make room there). */
+    function addStageLogo() {
+        var row = d.querySelector('[class*="stage-header_stage-header-wrapper_"] [class*="stage-header_stage-menu-wrapper"]');
+        var logo = d.querySelector('img[class*="menu-bar_scratch-logo"]');
+        if (!row || !logo) { return; }
+        var img = d.getElementById('dc360_sc_stage_logo');
+        if (img && img.parentNode === row) { return; }
+        if (!img) {
+            img = el('img', 'dc360-sc-stage-logo');
+            img.id = 'dc360_sc_stage_logo';
+            img.src = logo.src;
+            img.alt = 'Scratch';
+            img.draggable = false;
+        }
+        row.insertBefore(img, row.firstChild);
+    }
+
+    /*
+     * Fullscreen above the stage, where Scratch's own full screen button was, so the top bar has more room on small
+     * monitors. On the DC360 Scratch page it presses that page's Fullscreen button (#btnFullscreen: Scratch and its
+     * save banner fill the screen), which is then hidden; Scratch on its own fills the screen itself.
+     */
+    var FS_ICON = '<svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M32 32C14.3 32 0 46.3 0 64v96c0 17.7 14.3 32 32 32s32-14.3 32-32V96h64c17.7 0 32-14.3 32-32s-14.3-32-32-32H32zM64 352c0-17.7-14.3-32-32-32S0 334.3 0 352v96c0 17.7 14.3 32 32 32h96c17.7 0 32-14.3 32-32s-14.3-32-32-32H64V352zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32h64v64c0 17.7 14.3 32 32 32s32-14.3 32-32V64c0-17.7-14.3-32-32-32H320zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32v64H320c-17.7 0-32 14.3-32 32s14.3 32 32 32h96c17.7 0 32-14.3 32-32V352z"/></svg>';
+
+    function hostPage() {
+        try {
+            if (w.parent === w) { return null; }
+            var hd = w.parent.document;
+            var b = hd.getElementById('btnFullscreen');
+            return b ? { doc: hd, btn: b } : null;
+        } catch (e) { return null; }
+    }
+
+    function fullscreenWords() {
+        var b = d.getElementById('dc360_sc_fullscreen');
+        if (!b) { return; }
+        var host = hostPage();
+        var on = !!(host ? host.doc.fullscreenElement : d.fullscreenElement);
+        b.lastChild.textContent = on ? 'Exit full screen' : 'Fullscreen';
+        b.title = on ? 'Leave full screen (or press Esc)' : 'Fill the whole screen with Scratch';
+    }
+
+    function addStageFullscreen() {
+        var row = d.querySelector('[class*="stage-header_stage-header-wrapper_"] [class*="stage-header_stage-size-row"]');
+        if (!row) { return; }
+        var btn = d.getElementById('dc360_sc_fullscreen');
+        if (btn && btn.parentNode === row) { return; }
+        if (!btn) {
+            btn = el('button', 'dc360-sc-fullscreen');
+            btn.type = 'button';
+            btn.id = 'dc360_sc_fullscreen';
+            btn.innerHTML = FS_ICON;
+            btn.appendChild(el('span', '', 'Fullscreen'));
+            btn.addEventListener('click', function () {
+                var host = hostPage();
+                if (host) { host.btn.click(); return; }
+                try {
+                    if (d.fullscreenElement) { d.exitFullscreen(); } else { d.documentElement.requestFullscreen(); }
+                } catch (e) { /* no full screen in this browser */ }
+            });
+            d.addEventListener('fullscreenchange', fullscreenWords);
+            var host = hostPage();
+            if (host) {
+                host.doc.addEventListener('fullscreenchange', fullscreenWords);
+                if (!host.doc.getElementById('dc360_sc_host_style')) {
+                    var st = host.doc.createElement('style');
+                    st.id = 'dc360_sc_host_style';
+                    st.textContent = '#scratchControls #btnFullscreen { display: none !important; }';
+                    host.doc.head.appendChild(st);
+                }
+            }
+        }
+        row.appendChild(btn);
+        fullscreenWords();
+    }
+
     function addBar(bar) {
         if (!bar) { return; }
         addRun(bar);
+        try { addStageLogo(); addStageFullscreen(); } catch (e) { /* Scratch works without them */ }
         if (d.getElementById('dc360_sc_current')) {
             // React drew Scratch's buttons again: its File and Edit stay hidden.
             if (usingBar) { var g = bar.querySelector('[class*="menu-bar_file-group"]'); if (g) { hideScratchMenus(g); } }
@@ -996,6 +1261,7 @@
         if (!v) { if (tries < 300) { setTimeout(function () { wait(tries + 1); }, 100); } return; }
         v.on('PROJECT_CHANGED', function () { changed(); laterDraft(); });
         fetch(api + 'project.boot', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+            signedInNow = !!(j && j.ok && j.loggedIn && j.token);
             if (j && j.ok && j.loggedIn && j.token) { token = j.token; loadMarking(); startDraft(); }
             else {
                 // Nobody logged in: no copy kept for a refresh is ever opened, and every one is deleted.

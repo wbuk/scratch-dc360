@@ -68,23 +68,42 @@ input[type="file"] {
 
 /* RUN at the right-hand end of the bar (the green flag, then RUN), like Run in every DC360 app. */
 .dc360-sc-run {
-    /* Clear of the DC360 page's Fullscreen button, which sits over the top right-hand corner of Scratch. */
-    display: inline-flex; align-items: center; gap: 0.45rem; margin: 0 9.5rem 0 auto; padding: 0.3rem 0.9rem 0.3rem 0.35rem;
+    /* The DC360 page's Fullscreen button no longer sits over this corner: it is above the stage (owner 2026-11-10). */
+    display: inline-flex; align-items: center; gap: 0.45rem; margin: 0 0.5rem 0 auto; padding: 0.3rem 0.9rem 0.3rem 0.35rem;
     border: 0; border-radius: 0.5rem; background: #15803d; color: #fff; font: inherit; font-size: 0.95rem; font-weight: 700;
     letter-spacing: 0.04em; cursor: pointer; flex: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 .dc360-sc-run:hover, .dc360-sc-run:focus-visible { background: #166534; outline: none; }
-/* STOP, to the right of RUN (as in the HTML and Python apps); the gap for Fullscreen is after it. */
+/* STOP, to the right of RUN (as in the HTML and Python apps), at the right-hand end. */
 .dc360-sc-run:not(.dc360-sc-stop) { margin-right: 0.5rem; }
-.dc360-sc-stop { margin: 0 150px 0 0; background: #dc2626; }
+.dc360-sc-stop { margin: 0 0.75rem 0 0; background: #dc2626; }
 .dc360-sc-stop:hover, .dc360-sc-stop:focus-visible { background: #b91c1c; }
-/* Narrower screens: the bar still fits, with RUN and STOP clear of Fullscreen (the Scratch logo goes, Current file
-   is shorter, RUN and STOP a little smaller, their words kept). */
+
+/* Less clutter, more room in the top bar for small monitors (owner 2026-11-10):
+   - the Scratch logo leaves the top bar and goes above the stage (dc360-scratch.js addStageLogo);
+   - Scratch's green flag, stop sign and full screen button above the stage go (RUN, STOP and Fullscreen do the
+     same); in Full screen stage they stay, as the top bar is not shown there;
+   - Settings is just its cog;
+   - Fullscreen moves above the stage, where Scratch's full screen button was (dc360-scratch.js addStageFullscreen). */
+[class*="menu-bar_menu-bar-item"]:has(> img[class*="menu-bar_scratch-logo"]) { display: none !important; }
+[class*="stage-header_stage-header-wrapper_"] [class*="controls_controls-container"],
+[class*="stage-header_stage-header-wrapper_"] [class*="stage-header_right-section"] { display: none !important; }
+[class*="settings-menu_dropdown-label"],
+[class*="settings-menu_dropdown-label"] ~ img { display: none !important; }
+.dc360-sc-stage-logo { height: 1.6rem; width: auto; margin: 0 0.25rem; align-self: center; pointer-events: none; user-select: none; }
+.dc360-sc-fullscreen {
+    display: inline-flex; align-items: center; gap: 0.35rem; height: 2rem; margin-left: 0.5rem; padding: 0 0.7rem;
+    border: 0; border-radius: 8px; background: #eeeeee; color: #855cd6; font: 700 0.9rem/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+    cursor: pointer; flex: none; white-space: nowrap;
+}
+.dc360-sc-fullscreen:hover, .dc360-sc-fullscreen:focus-visible { background: #dddddd; }
+.dc360-sc-fullscreen svg { width: 1rem; height: 1rem; }
+
+/* Narrower screens: the bar still fits (Current file is shorter, RUN and STOP a little smaller, their words kept). */
 @media (max-width: 1350px) {
-    img[class*="menu-bar_scratch-logo"] { display: none !important; }
     .dc360-sc-bar .dc360tb { max-width: 120px; margin: 0 4px; }
-    /* Settings and Debug keep their icons (their words come back on wider screens). */
-    [class*="settings-menu_dropdown-label"], [class*="menu-bar_debug-label"] { display: none !important; }
+    /* Debug keeps its icon (its word comes back on wider screens). */
+    [class*="menu-bar_debug-label"] { display: none !important; }
     .dc360-sc-current { max-width: 14vw; }
     .dc360-sc-run { padding: 0.25rem 0.6rem 0.25rem 0.3rem; font-size: 0.85rem; gap: 0.3rem; }
     .dc360-sc-run-flag { width: 1.45rem; height: 1.45rem; }
@@ -109,3 +128,24 @@ input[type="file"] {
 
 /* The shared zoom on My Work pictures sits above Scratch's own layers. */
 .dcm-zoom { z-index: 100002 !important; }
+
+/* Current file on two lines (owner 2026-10-22): "Current file: <name>", then "✓ (Saved)" / "(Unsaved)" under it, like the title and its description. */
+.dc360-sc-current { display: inline-grid !important; grid-template-columns: auto minmax(0,1fr); column-gap: 4px !important; row-gap: 0 !important; align-items: baseline; align-content: center; height: auto !important; min-height: 0 !important; padding-top: 1px !important; padding-bottom: 1px !important; line-height: 1.2 !important; white-space: nowrap; }
+.dc360-sc-current > :not(.dc360-cur-state) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dc360-sc-current > .dc360-cur-state { grid-column: 1 / -1; margin-left: 0 !important; justify-self: start; text-align: left; font-size: 11px !important; line-height: 1.15 !important; }
+.dc360-sc-current > .dc360-cur-state:not(.is-unsaved):not(.is-failed)::before { content: "\2713  "; font-weight: 700; }
+/* Scratch's Settings cog is File > Settings now (owner 2026-11-22). The cog stays in the page (DC360 presses its items
+   from File > Settings) but takes no room in the top bar, and its menu is never seen. */
+[class*="menu-bar_menu-bar-item"]:has([class*="settings-menu_dropdown-label"]) { width: 0 !important; min-width: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+/* File > Settings > Language: Scratch's languages in a box, in Scratch's File panel colour. */
+.dc360-sc-lang { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, .45); }
+.dc360-sc-lang-panel { width: min(640px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 48px)); display: flex; flex-direction: column; background: #fff; border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .3); overflow: hidden; }
+.dc360-sc-lang-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: #7e57c2; color: #fff; }
+.dc360-sc-lang-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: #fff; }
+.dc360-sc-lang-close { border: 0; background: transparent; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.dc360-sc-lang-list { overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.dc360-sc-lang-item { text-align: left; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #1f2937; font-size: 14px; cursor: pointer; }
+.dc360-sc-lang-item:hover { background: #f3effa; border-color: #7e57c2; }
+.dc360-sc-lang-item.is-on { background: #7e57c2; border-color: #7e57c2; color: #fff; font-weight: 700; }
+/* Scratch's Debug button is Help > Debug now (owner 2026-11-22), so it is not in the top bar. */
+[class*="menu-bar_menu-bar-item"]:has([class*="menu-bar_debug-label"]) { display: none !important; }
